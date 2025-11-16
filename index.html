@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File System Integrity Checker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7fafc;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-xl shadow-lg p-8 w-full max-w-2xl">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-6">File System Integrity Checker</h1>
+        <p class="text-center text-gray-500 mb-8">Scan a directory for integrity, detecting tampering or malware.</p>
+
+        <div class="space-y-6">
+            <div>
+                <label for="projectId" class="block text-sm font-medium text-gray-700">Project ID</label>
+                <input type="text" id="projectId" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., my-first-project">
+            </div>
+
+            <div>
+                <label for="directoryInput" class="block text-sm font-medium text-gray-700">Select Directory</label>
+                <div class="mt-1 flex rounded-md shadow-sm">
+                    <input type="file" id="directoryInput" webkitdirectory directory multiple class="flex-1 block w-full px-3 py-2 border border-gray-300 rounded-l-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4">
+                <button id="createBaselineBtn" class="w-full sm:w-1/2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50">
+                    Create Baseline
+                </button>
+                <button id="checkChangesBtn" class="w-full sm:w-1/2 bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-md shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50">
+                    Check for Changes
+                </button>
+            </div>
+        </div>
+        
+        <div class="mt-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-2">Scan Log</h2>
+            <div id="log" class="bg-gray-800 text-gray-100 p-4 rounded-md shadow-inner overflow-y-auto" style="height: 200px;">
+                <p>Ready. Enter Project ID and select a Directory to begin.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8001/';
+        
+        const projectIdInput = document.getElementById('projectId');
+        const directoryInput = document.getElementById('directoryInput');
+        const createBaselineBtn = document.getElementById('createBaselineBtn');
+        const checkChangesBtn = document.getElementById('checkChangesBtn');
+        const logContainer = document.getElementById('log');
+
+        function log(message, color = 'text-gray-100') {
+            const now = new Date();
+            const time = now.toLocaleTimeString();
+            const entry = document.createElement('p');
+            entry.textContent = `[${time}] ${message}`;
+            entry.className = color;
+            logContainer.appendChild(entry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        async function sendRequest(action) {
+            const projectId = projectIdInput.value.trim();
+            
+            if (directoryInput.files.length === 0) {
+                log('Please select a directory.', 'text-red-400');
+                return;
+            }
+
+            // Get the name of the selected directory
+            const directoryPath = directoryInput.files[0].webkitRelativePath.split('/')[0];
+
+            if (!projectId) {
+                log('Please enter a Project ID.', 'text-red-400');
+                return;
+            }
+            
+            log(`Sending request to perform '${action}' on '${projectId}'...`, 'text-yellow-400');
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, projectId, directoryPath })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    if (data.report) {
+                        if (data.report.length > 0) {
+                            log(`Integrity check complete. Found ${data.report.length} changes:`, 'text-green-400');
+                            data.report.forEach(item => {
+                                const statusColor = item.status === 'MODIFIED' ? 'text-yellow-400' : (item.status === 'DELETED' ? 'text-red-400' : 'text-blue-400');
+                                log(`- [${item.status}] ${item.file}`, statusColor);
+                            });
+                        } else {
+                            log('Integrity check complete. No changes found.', 'text-green-400');
+                        }
+                    } else {
+                        log(data.message, 'text-green-400');
+                    }
+                } else {
+                    log(`Error: ${data.error}`, 'text-red-400');
+                }
+            } catch (error) {
+                log(`Network error: ${error.message}. Is the Python server running?`, 'text-red-400');
+            }
+        }
+
+        createBaselineBtn.addEventListener('click', () => sendRequest('scan'));
+        checkChangesBtn.addEventListener('click', () => sendRequest('check'));
+    </script>
+</body>
+</html>
